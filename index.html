@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PyVault - Python Code Saver</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #12151c;
+      color: #e2e8f0;
+      display: flex;
+      height: 100vh;
+    }
+    /* Sidebar */
+    .sidebar {
+      width: 280px;
+      background: #181c26;
+      border-right: 1px solid #2a3142;
+      display: flex;
+      flex-direction: column;
+      padding: 16px;
+    }
+    .sidebar h2 {
+      font-size: 1.2rem;
+      color: #38bdf8;
+      margin-bottom: 12px;
+    }
+    .btn {
+      background: #2563eb;
+      color: white;
+      border: none;
+      padding: 8px 12px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 0.9rem;
+    }
+    .btn:hover { background: #1d4ed8; }
+    .btn-green { background: #16a34a; }
+    .btn-green:hover { background: #15803d; }
+    .btn-gray { background: #334155; }
+    .btn-gray:hover { background: #475569; }
+    .btn-red { background: #dc2626; }
+    .btn-red:hover { background: #b91c1c; }
+
+    .snippet-list {
+      margin-top: 14px;
+      flex: 1;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .snippet-item {
+      padding: 10px;
+      background: #202634;
+      border-radius: 6px;
+      cursor: pointer;
+      border: 1px solid transparent;
+    }
+    .snippet-item:hover { background: #283042; }
+    .snippet-item.active {
+      border-color: #38bdf8;
+      background: #1e293b;
+    }
+    .snippet-item .title {
+      font-weight: 600;
+      font-size: 0.95rem;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .snippet-item .date {
+      font-size: 0.75rem;
+      color: #94a3b8;
+      margin-top: 3px;
+    }
+
+    .backup-box {
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid #2a3142;
+      display: flex;
+      gap: 6px;
+    }
+    .backup-box button { flex: 1; font-size: 0.8rem; }
+
+    /* Main Editor Area */
+    .main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      padding: 16px;
+      gap: 12px;
+    }
+    .topbar {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .title-input {
+      flex: 1;
+      min-width: 200px;
+      background: #1e2430;
+      border: 1px solid #334155;
+      color: #f8fafc;
+      padding: 8px 12px;
+      border-radius: 6px;
+      font-size: 1rem;
+      font-weight: 600;
+    }
+    .status {
+      font-size: 0.85rem;
+      color: #4ade80;
+      min-width: 90px;
+    }
+    textarea#codeEditor {
+      flex: 1;
+      width: 100%;
+      background: #0d1017;
+      color: #e2e8f0;
+      border: 1px solid #2a3142;
+      border-radius: 8px;
+      padding: 16px;
+      font-family: "Fira Code", Consolas, Monaco, monospace;
+      font-size: 15px;
+      line-height: 1.5;
+      resize: none;
+      tab-size: 4;
+    }
+    textarea#codeEditor:focus {
+      outline: none;
+      border-color: #38bdf8;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="sidebar">
+    <h2>PyVault</h2>
+    <button class="btn" id="newBtn">+ New Python File</button>
+    <div class="snippet-list" id="snippetList"></div>
+
+    <!-- Export/Import JSON to move between Home & School PCs -->
+    <div class="backup-box">
+      <button class="btn btn-gray" id="exportBtn" title="Download all snippets">Export All</button>
+      <button class="btn btn-gray" id="importBtn" title="Load snippets file">Import</button>
+      <input type="file" id="importFile" accept=".json" style="display:none" />
+    </div>
+  </div>
+
+  <div class="main">
+    <div class="topbar">
+      <input type="text" id="titleInput" class="title-input" placeholder="file_name.py" />
+      <span class="status" id="statusMsg"></span>
+      <button class="btn btn-green" id="saveBtn">Save (Ctrl+S)</button>
+      <button class="btn" id="copyBtn">Copy Code</button>
+      <button class="btn btn-gray" id="downloadPyBtn">Download .py</button>
+      <button class="btn btn-red" id="deleteBtn">Delete</button>
+    </div>
+
+    <textarea id="codeEditor" spellcheck="false" placeholder="# Write your Python code here..."></textarea>
+  </div>
+
+  <script>
+    const STORAGE_KEY = "pyvault_snippets_v1";
+
+    // Load existing snippets from localStorage or create one starter snippet
+    let snippets = JSON.parse(localStorage.getItem(STORAGE_KEY)) || [
+      {
+        id: Date.now(),
+        title: "student_dict.py",
+        code: 'students = {\n    1: {"name": "Aarav", "marks": 85},\n    2: {"name": "Sita", "marks": 90}\n}\n\nprint(students)',
+        updatedAt: new Date().toLocaleString()
+      }
+    ];
+
+    let activeId = snippets.length > 0 ? snippets[0].id : null;
+
+    const snippetListEl = document.getElementById("snippetList");
+    const titleInput = document.getElementById("titleInput");
+    const codeEditor = document.getElementById("codeEditor");
+    const statusMsg = document.getElementById("statusMsg");
+
+    function persistToBrowser() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(snippets));
+    }
+
+    function showStatus(text) {
+      statusMsg.textContent = text;
+      setTimeout(() => { statusMsg.textContent = ""; }, 2000);
+    }
+
+    function renderList() {
+      snippetListEl.innerHTML = "";
+      snippets.forEach(item => {
+        const div = document.createElement("div");
+        div.className = "snippet-item" + (item.id === activeId ? " active" : "");
+        div.innerHTML = `
+          <div class="title">${item.title || "untitled.py"}</div>
+          <div class="date">${item.updatedAt}</div>
+        `;
+        div.onclick = () => selectSnippet(item.id);
+        snippetListEl.appendChild(div);
+      });
+    }
+
+    function selectSnippet(id) {
+      activeId = id;
+      const item = snippets.find(s => s.id === id);
+      if (item) {
+        titleInput.value = item.title;
+        codeEditor.value = item.code;
+      }
+      renderList();
+    }
+
+    function saveCurrent() {
+      if (!activeId) return;
+      const item = snippets.find(s => s.id === activeId);
+      if (item) {
+        item.title = titleInput.value.trim() || "untitled.py";
+        item.code = codeEditor.value;
+        item.updatedAt = new Date().toLocaleString();
+        persistToBrowser();
+        renderList();
+        showStatus("Saved!");
+      }
+    }
+
+    // Create new snippet
+    document.getElementById("newBtn").onclick = () => {
+      const newItem = {
+        id: Date.now(),
+        title: `program_${snippets.length + 1}.py`,
+        code: "# Write Python code here\n",
+        updatedAt: new Date().toLocaleString()
+      };
+      snippets.unshift(newItem);
+      persistToBrowser();
+      selectSnippet(newItem.id);
+      showStatus("Created!");
+    };
+
+    // Save button & Ctrl+S
+    document.getElementById("saveBtn").onclick = saveCurrent;
+    document.addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        saveCurrent();
+      }
+    });
+
+    // Support Tab key for 4 spaces in Python
+    codeEditor.addEventListener("keydown", (e) => {
+      if (e.key === "Tab") {
+        e.preventDefault();
+        const start = codeEditor.selectionStart;
+        const end = codeEditor.selectionEnd;
+        codeEditor.value = codeEditor.value.substring(0, start) + "    " + codeEditor.value.substring(end);
+        codeEditor.selectionStart = codeEditor.selectionEnd = start + 4;
+      }
+    });
+
+    // Copy to clipboard
+    document.getElementById("copyBtn").onclick = async () => {
+      await navigator.clipboard.writeText(codeEditor.value);
+      showStatus("Copied!");
+    };
+
+    // Download single .py file
+    document.getElementById("downloadPyBtn").onclick = () => {
+      saveCurrent();
+      let filename = titleInput.value.trim() || "code.py";
+      if (!filename.endsWith(".py")) filename += ".py";
+      const blob = new Blob([codeEditor.value], { type: "text/plain" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = filename;
+      a.click();
+    };
+
+    // Delete snippet
+    document.getElementById("deleteBtn").onclick = () => {
+      if (!activeId) return;
+      snippets = snippets.filter(s => s.id !== activeId);
+      persistToBrowser();
+      if (snippets.length > 0) {
+        selectSnippet(snippets[0].id);
+      } else {
+        activeId = null;
+        titleInput.value = "";
+        codeEditor.value = "";
+        renderList();
+      }
+      showStatus("Deleted");
+    };
+
+    // Export all snippets as JSON (to take to school)
+    document.getElementById("exportBtn").onclick = () => {
+      saveCurrent();
+      const blob = new Blob([JSON.stringify(snippets, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "my_python_vault.json";
+      a.click();
+    };
+
+    // Import snippets JSON on another computer
+    const importFile = document.getElementById("importFile");
+    document.getElementById("importBtn").onclick = () => importFile.click();
+    importFile.onchange = (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        try {
+          const imported = JSON.parse(event.target.result);
+          if (Array.isArray(imported)) {
+            snippets = imported;
+            persistToBrowser();
+            if (snippets.length > 0) selectSnippet(snippets[0].id);
+            showStatus("Imported!");
+          }
+        } catch {
+          alert("Invalid backup file.");
+        }
+      };
+      reader.readAsText(file);
+    };
+
+    // Initialize on page load
+    persistToBrowser();
+    if (activeId) selectSnippet(activeId);
+  </script>
+</body>
+</html>
